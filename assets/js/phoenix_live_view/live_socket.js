@@ -84,6 +84,7 @@ export default class LiveSocket {
     this.uploaders = opts.uploaders || {};
     this.loaderTimeout = opts.loaderTimeout || LOADER_TIMEOUT;
     this.disconnectedTimeout = opts.disconnectedTimeout || DISCONNECTED_TIMEOUT;
+    this.browser = new Browser(opts.disablePushState);
     /**
      * @type {ReturnType<typeof setTimeout> | null}
      */
@@ -303,7 +304,7 @@ export default class LiveSocket {
     const minMs = this.reloadJitterMin;
     const maxMs = this.reloadJitterMax;
     let afterMs = Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
-    const tries = Browser.updateLocal(
+    const tries = this.browser.updateLocal(
       this.localStorage,
       window.location.pathname,
       CONSECUTIVE_RELOADS,
@@ -444,10 +445,10 @@ export default class LiveSocket {
 
   redirect(to, flash, reloadToken) {
     if (reloadToken) {
-      Browser.setCookie(PHX_RELOAD_STATUS, reloadToken, 60);
+      this.browser.setCookie(PHX_RELOAD_STATUS, reloadToken, 60);
     }
     this.unload();
-    Browser.redirect(to, flash);
+    this.browser.redirect(to, flash);
   }
 
   replaceMain(
@@ -760,7 +761,7 @@ export default class LiveSocket {
   // anytime we are navigating or connecting, drop reload cookie in case
   // we issue the cookie but the next request was interrupted and the server never dropped it
   resetReloadStatus() {
-    Browser.deleteCookie(PHX_RELOAD_STATUS);
+    this.browser.deleteCookie(PHX_RELOAD_STATUS);
   }
 
   commitPendingLink(linkRef) {
@@ -878,7 +879,7 @@ export default class LiveSocket {
   }
 
   bindNav() {
-    if (!Browser.canPushState()) {
+    if (!this.browser.canPushState()) {
       return;
     }
     if (history.scrollRestoration) {
@@ -888,7 +889,7 @@ export default class LiveSocket {
     window.addEventListener("scroll", (_e) => {
       clearTimeout(scrollTimer);
       scrollTimer = setTimeout(() => {
-        Browser.updateCurrentState((state) =>
+        this.browser.updateCurrentState((state) =>
           Object.assign(state, { scroll: window.scrollY }),
         );
       }, 100);
@@ -1003,9 +1004,26 @@ export default class LiveSocket {
     return callback ? callback(done) : done;
   }
 
+  initState(isMain, viewId) {
+    if (isMain && window.history.state === null) {
+      // set initial history entry if this is the first page load (no history)
+      this.browser.pushState("replace", {
+        type: "patch",
+        id: viewId,
+        position: this.currentHistoryPosition,
+      });
+    }
+
+    this.browser.dropLocal(
+      this.localStorage,
+      window.location.pathname,
+      CONSECUTIVE_RELOADS,
+    );
+  }
+
   pushHistoryPatch(e, href, linkState, targetEl) {
     if (!this.isConnected() || !this.main.isMain()) {
-      return Browser.redirect(href);
+      return this.browser.redirect(href);
     }
 
     this.withPageLoading({ to: href, kind: "patch" }, (done) => {
@@ -1029,9 +1047,9 @@ export default class LiveSocket {
     );
 
     // store the type for back navigation
-    Browser.updateCurrentState((state) => ({ ...state, backType: "patch" }));
+    this.browser.updateCurrentState((state) => ({ ...state, backType: "patch" }));
 
-    Browser.pushState(
+    this.browser.pushState(
       linkState,
       {
         type: "patch",
@@ -1053,7 +1071,7 @@ export default class LiveSocket {
       targetEl.classList.add("phx-click-loading");
     }
     if (!this.isConnected() || !this.main.isMain()) {
-      return Browser.redirect(href, flash);
+      return this.browser.redirect(href, flash);
     }
 
     // convert to full href if only path prefix
@@ -1073,12 +1091,12 @@ export default class LiveSocket {
           );
 
           // store the type for back navigation
-          Browser.updateCurrentState((state) => ({
+          this.browser.updateCurrentState((state) => ({
             ...state,
             backType: "redirect",
           }));
 
-          Browser.pushState(
+          this.browser.pushState(
             linkState,
             {
               type: "redirect",

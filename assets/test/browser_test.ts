@@ -7,8 +7,10 @@ describe("Browser", () => {
 
   describe("setCookie", () => {
     test("sets a cookie", () => {
-      Browser.setCookie("apple", 1234);
-      Browser.setCookie("orange", "5678");
+      const browser = new Browser();
+
+      browser.setCookie("apple", 1234);
+      browser.setCookie("orange", "5678");
       expect(document.cookie).toContain("apple");
       expect(document.cookie).toContain("1234");
       expect(document.cookie).toContain("orange");
@@ -18,30 +20,38 @@ describe("Browser", () => {
 
   describe("getCookie", () => {
     test("returns the value for a cookie", () => {
+      const browser = new Browser();
+
       document.cookie = "apple=1234";
       document.cookie = "orange=5678";
-      expect(Browser.getCookie("apple")).toEqual("1234");
+      expect(browser.getCookie("apple")).toEqual("1234");
     });
     test("returns an empty string for a non-existent cookie", () => {
+      const browser = new Browser();
+
       document.cookie = "apple=1234";
       document.cookie = "orange=5678";
-      expect(Browser.getCookie("plum")).toEqual("");
+      expect(browser.getCookie("plum")).toEqual("");
     });
   });
 
   describe("redirect", () => {
     test("redirects to a new URL", () => {
+      const browser = new Browser();
+
       const navigate = jest.fn();
       const targetUrl = "https://phoenixframework.com";
-      Browser.redirect(targetUrl, null, navigate);
+      browser.redirect(targetUrl, null, navigate);
       expect(navigate).toHaveBeenCalledWith(targetUrl);
     });
 
     test("sets a flash cookie before redirecting", () => {
+      const browser = new Browser();
+
       const navigate = jest.fn();
       const targetUrl = "https://phoenixframework.com";
       const flashMessage = "mango";
-      Browser.redirect(targetUrl, flashMessage, navigate);
+      browser.redirect(targetUrl, flashMessage, navigate);
 
       expect(document.cookie).toContain("__phoenix_flash__");
       expect(document.cookie).toContain(flashMessage);
