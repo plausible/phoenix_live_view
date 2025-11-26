@@ -1,7 +1,6 @@
 import {
   BEFORE_UNLOAD_LOADER_TIMEOUT,
   CHECKABLE_INPUTS,
-  CONSECUTIVE_RELOADS,
   PHX_AUTO_RECOVER,
   PHX_COMPONENT,
   PHX_VIEW_REF,
@@ -52,7 +51,6 @@ import {
   isCid,
 } from "./utils";
 
-import Browser from "./browser";
 import DOM from "./dom";
 import ElementRef from "./element_ref";
 import DOMPatch from "./dom_patch";
@@ -444,14 +442,8 @@ export default class View {
     if (this.root === this) {
       this.formsForRecovery = this.getFormsForRecovery();
     }
-    if (this.isMain() && window.history.state === null) {
-      // set initial history entry if this is the first page load (no history)
-      Browser.pushState("replace", {
-        type: "patch",
-        id: this.id,
-        position: this.liveSocket.currentHistoryPosition,
-      });
-    }
+
+    this.liveSocket.initState(this.isMain(), this.id);
 
     if (liveview_version !== this.liveSocket.version()) {
       console.error(
@@ -468,11 +460,6 @@ export default class View {
       this.el.setAttribute(PHX_LV_PID, pid);
     }
 
-    Browser.dropLocal(
-      this.liveSocket.localStorage,
-      window.location.pathname,
-      CONSECUTIVE_RELOADS,
-    );
     this.applyDiff("mount", rendered, ({ diff, events }) => {
       this.rendered = new Rendered(this.id, diff);
       const [html, streams] = this.renderContainer(null, "join");
