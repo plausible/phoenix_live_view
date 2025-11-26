@@ -266,23 +266,26 @@ var eventContainsFiles = (e) => {
 };
 
 // js/phoenix_live_view/browser.js
-var Browser = {
+var Browser = class {
+  constructor(disablePushState) {
+    this.disablePushState = disablePushState;
+  }
   canPushState() {
-    return typeof history.pushState !== "undefined";
-  },
+    return !this.disablePushState && typeof history.pushState !== "undefined";
+  }
   dropLocal(localStorage, namespace, subkey) {
     return localStorage.removeItem(this.localKey(namespace, subkey));
-  },
+  }
   updateLocal(localStorage, namespace, subkey, initial, func) {
     const current = this.getLocal(localStorage, namespace, subkey);
     const key = this.localKey(namespace, subkey);
     const newVal = current === null ? initial : func(current);
     localStorage.setItem(key, JSON.stringify(newVal));
     return newVal;
-  },
+  }
   getLocal(localStorage, namespace, subkey) {
     return JSON.parse(localStorage.getItem(this.localKey(namespace, subkey)));
-  },
+  }
   updateCurrentState(callback) {
     if (!this.canPushState()) {
       return;
@@ -292,7 +295,7 @@ var Browser = {
       "",
       window.location.href
     );
-  },
+  }
   pushState(kind, meta, to) {
     if (this.canPushState()) {
       if (to !== window.location.href) {
@@ -315,20 +318,20 @@ var Browser = {
     } else {
       this.redirect(to);
     }
-  },
+  }
   setCookie(name, value, maxAgeSeconds) {
     const expires = typeof maxAgeSeconds === "number" ? ` max-age=${maxAgeSeconds};` : "";
     document.cookie = `${name}=${value};${expires} path=/`;
-  },
+  }
   getCookie(name) {
     return document.cookie.replace(
       new RegExp(`(?:(?:^|.*;s*)${name}s*=s*([^;]*).*$)|^.*$`),
       "$1"
     );
-  },
+  }
   deleteCookie(name) {
     document.cookie = `${name}=; max-age=-1; path=/`;
-  },
+  }
   redirect(toURL, flash, navigate = (url) => {
     window.location.href = url;
   }) {
@@ -336,10 +339,10 @@ var Browser = {
       this.setCookie("__phoenix_flash__", flash, 60);
     }
     navigate(toURL);
-  },
+  }
   localKey(namespace, subkey) {
     return `${namespace}-${subkey}`;
-  },
+  }
   getHashTargetEl(maybeHash) {
     const hash = maybeHash.toString().substring(1);
     if (hash === "") {
@@ -348,7 +351,6 @@ var Browser = {
     return document.getElementById(hash) || document.querySelector(`a[name="${hash}"]`);
   }
 };
-var browser_default = Browser;
 
 // js/phoenix_live_view/dom.js
 var DOM = {
@@ -4275,13 +4277,7 @@ var View = class _View {
     if (this.root === this) {
       this.formsForRecovery = this.getFormsForRecovery();
     }
-    if (this.isMain() && window.history.state === null) {
-      browser_default.pushState("replace", {
-        type: "patch",
-        id: this.id,
-        position: this.liveSocket.currentHistoryPosition
-      });
-    }
+    this.liveSocket.initState(this.isMain(), this.id);
     if (liveview_version !== this.liveSocket.version()) {
       console.error(
         `LiveView asset version mismatch. JavaScript version ${this.liveSocket.version()} vs. server ${liveview_version}. To avoid issues, please ensure that your assets use the same version as the server.`
@@ -4290,11 +4286,6 @@ var View = class _View {
     if (pid) {
       this.el.setAttribute(PHX_LV_PID, pid);
     }
-    browser_default.dropLocal(
-      this.liveSocket.localStorage,
-      window.location.pathname,
-      CONSECUTIVE_RELOADS
-    );
     this.applyDiff("mount", rendered, ({ diff, events }) => {
       this.rendered = new Rendered(this.id, diff);
       const [html, streams] = this.renderContainer(null, "join");
@@ -5828,6 +5819,7 @@ var LiveSocket = class {
     this.uploaders = opts.uploaders || {};
     this.loaderTimeout = opts.loaderTimeout || LOADER_TIMEOUT;
     this.disconnectedTimeout = opts.disconnectedTimeout || DISCONNECTED_TIMEOUT;
+    this.browser = new Browser(opts.disablePushState);
     this.reloadWithJitterTimer = null;
     this.maxReloads = opts.maxReloads || MAX_RELOADS;
     this.reloadJitterMin = opts.reloadJitterMin || RELOAD_JITTER_MIN;
@@ -6009,7 +6001,7 @@ var LiveSocket = class {
     const minMs = this.reloadJitterMin;
     const maxMs = this.reloadJitterMax;
     let afterMs = Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
-    const tries = browser_default.updateLocal(
+    const tries = this.browser.updateLocal(
       this.localStorage,
       window.location.pathname,
       CONSECUTIVE_RELOADS,
@@ -6122,10 +6114,10 @@ var LiveSocket = class {
   }
   redirect(to, flash, reloadToken) {
     if (reloadToken) {
-      browser_default.setCookie(PHX_RELOAD_STATUS, reloadToken, 60);
+      this.browser.setCookie(PHX_RELOAD_STATUS, reloadToken, 60);
     }
     this.unload();
-    browser_default.redirect(to, flash);
+    this.browser.redirect(to, flash);
   }
   replaceMain(href, flash, callback = null, linkRef = this.setPendingLink(href)) {
     const liveReferer = this.currentLocation.href;
@@ -6374,7 +6366,7 @@ var LiveSocket = class {
   // anytime we are navigating or connecting, drop reload cookie in case
   // we issue the cookie but the next request was interrupted and the server never dropped it
   resetReloadStatus() {
-    browser_default.deleteCookie(PHX_RELOAD_STATUS);
+    this.browser.deleteCookie(PHX_RELOAD_STATUS);
   }
   commitPendingLink(linkRef) {
     if (this.linkRef !== linkRef) {
@@ -6475,7 +6467,7 @@ var LiveSocket = class {
     });
   }
   bindNav() {
-    if (!browser_default.canPushState()) {
+    if (!this.browser.canPushState() || this.opts.disablePushState) {
       return;
     }
     if (history.scrollRestoration) {
@@ -6485,7 +6477,7 @@ var LiveSocket = class {
     window.addEventListener("scroll", (_e) => {
       clearTimeout(scrollTimer);
       scrollTimer = setTimeout(() => {
-        browser_default.updateCurrentState(
+        this.browser.updateCurrentState(
           (state) => Object.assign(state, { scroll: window.scrollY })
         );
       }, 100);
@@ -6578,9 +6570,23 @@ var LiveSocket = class {
     const done = () => dom_default.dispatchEvent(window, "phx:page-loading-stop", { detail: info });
     return callback ? callback(done) : done;
   }
+  initState(isMain, viewId) {
+    if (isMain && window.history.state === null) {
+      this.browser.pushState("replace", {
+        type: "patch",
+        id: viewId,
+        position: this.currentHistoryPosition
+      });
+    }
+    this.browser.dropLocal(
+      this.localStorage,
+      window.location.pathname,
+      CONSECUTIVE_RELOADS
+    );
+  }
   pushHistoryPatch(e, href, linkState, targetEl) {
     if (!this.isConnected() || !this.main.isMain()) {
-      return browser_default.redirect(href);
+      return this.browser.redirect(href);
     }
     this.withPageLoading({ to: href, kind: "patch" }, (done) => {
       this.main.pushLinkPatch(e, href, targetEl, (linkRef) => {
@@ -6598,8 +6604,8 @@ var LiveSocket = class {
       PHX_LV_HISTORY_POSITION,
       this.currentHistoryPosition.toString()
     );
-    browser_default.updateCurrentState((state) => ({ ...state, backType: "patch" }));
-    browser_default.pushState(
+    this.browser.updateCurrentState((state) => ({ ...state, backType: "patch" }));
+    this.browser.pushState(
       linkState,
       {
         type: "patch",
@@ -6619,7 +6625,7 @@ var LiveSocket = class {
       targetEl.classList.add("phx-click-loading");
     }
     if (!this.isConnected() || !this.main.isMain()) {
-      return browser_default.redirect(href, flash);
+      return this.browser.redirect(href, flash);
     }
     if (/^\/$|^\/[^\/]+.*$/.test(href)) {
       const { protocol, host } = window.location;
@@ -6634,11 +6640,11 @@ var LiveSocket = class {
             PHX_LV_HISTORY_POSITION,
             this.currentHistoryPosition.toString()
           );
-          browser_default.updateCurrentState((state) => ({
+          this.browser.updateCurrentState((state) => ({
             ...state,
             backType: "redirect"
           }));
-          browser_default.pushState(
+          this.browser.pushState(
             linkState,
             {
               type: "redirect",
